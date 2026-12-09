@@ -2,7 +2,7 @@
 
     python scripts/benchmark.py --config configs/default.yaml [--models owlv2-base] [--glare] [--gpus 1]
 
-Uses every visible GPU: each model is pinned to one GPU (loaded once) and models run in parallel processes.
+Uses every visible GPU: jobs (model x prompt) are balanced across GPUs, one worker process per GPU.
 
 Recall uses "stack" matching (LOCO boxes cover only the pallet base, see configs/default.yaml); *_iou columns use strict IoU.
 Writes results/results_table.csv (+ .md), results/curves.csv, results/recall_vs_threshold.png,
@@ -89,21 +89,19 @@ def worker(device, jobs, config_path):
     return done
 
 
-def split_by_model(jobs, n_devices):
-    """Keep each model on one device (load it once) and balance the estimated runtime across devices."""
-    groups = {}
-    for j in jobs:
-        groups.setdefault(j[0], []).append(j)
+def split_jobs(jobs, n_devices):
+    """Balance the estimated runtime job by job so no device sits idle.
+
+    Jobs of the same model stay next to each other inside a device's list, so a worker loads each model once.
+    A model may be loaded on several devices; that costs seconds, an idle GPU costs minutes.
+    """
+    order = sorted(jobs, key=lambda j: -MODEL_COST.get(j[0], 2))
     buckets, load = [[] for _ in range(n_devices)], [0.0] * n_devices
-    for model, js in sorted(groups.items(), key=lambda kv: -MODEL_COST.get(kv[0], 2) * len(kv[1])):
+    for j in order:
         k = int(np.argmin(load))
-        buckets[k] += js
-        load[k] += MODEL_COST.get(model, 2) * len(js)
-    return buckets
-
-
-def split_round_robin(jobs, n_devices):
-    return [jobs[k::n_devices] for k in range(n_devices)]
+        buckets[k].append(j)
+        load[k] += MODEL_COST.get(j[0], 2)
+    return [sorted(b, key=lambda j: (j[0], j[1], j[2] or "")) for b in buckets]
 
 
 def run_parallel(job_buckets, devices, config_path):
@@ -139,7 +137,7 @@ def main():
     models = args.models or cfg["models"]
     jobs = [(m, p, None) for m in models for p in cfg["prompts"]]
     t0 = time.perf_counter()
-    done = run_parallel(split_by_model(jobs, len(devices)), devices, args.config)
+    done = run_parallel(split_jobs(jobs, len(devices)), devices, args.config)
     print(f"all jobs finished in {time.perf_counter() - t0:.0f} s on {len(devices)} device(s)")
     ms_of = {(m, p): ms for m, p, pre, ms in done if pre is None}
 
@@ -184,7 +182,7 @@ def main():
 
     if args.glare:
         gjobs = [(bm, bp, name) for name in PREPROCESS]
-        run_parallel(split_round_robin(gjobs, len(devices)), devices, args.config)
+        run_parallel(split_jobs(gjobs, len(devices)), devices, args.config)
         res = [dict(variant="original", **{k: v for k, v in ev.items() if k not in ("missed", "fps")})]
         for _, _, name in gjobs:
             r = evaluate(pd.read_csv(job_file(out, bm, bp, name)), gt, bthr, e["iou_thr"], mode="stack")
