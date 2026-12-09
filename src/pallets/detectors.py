@@ -85,7 +85,15 @@ class Dummy(Detector):
         return np.array([[0, 0, w / 2, h / 2], [w / 4, h / 4, w, h]], float), np.array([0.9, 0.3])
 
 
-REGISTRY = {cls.name: cls for cls in (GroundingDino, OwlV2, YoloWorld, Dummy)}
+class YoloWorldX(YoloWorld):
+    """Largest YOLO-World v2: slower, but a stronger text-image alignment than the small one."""
+    name = "yolo-world-v2-x"
+
+    def __init__(self, device, low_conf):
+        super().__init__(device, low_conf, weights="yolov8x-worldv2.pt")
+
+
+REGISTRY = {cls.name: cls for cls in (GroundingDino, OwlV2, YoloWorld, YoloWorldX, Dummy)}
 
 
 def build_detector(name: str, device: str, low_conf: float) -> Detector:

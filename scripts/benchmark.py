@@ -29,7 +29,7 @@ from pallets.preprocess import PREPROCESS
 from pallets.viz import crop_sheet, recall_curve, with_context
 
 
-MODEL_COST = {"grounding-dino-tiny": 3, "owlv2-base": 3, "yolo-world-v2-s": 1}  # rough relative runtime, for load balancing
+MODEL_COST = {"grounding-dino-tiny": 3, "owlv2-base": 3, "yolo-world-v2-s": 1, "yolo-world-v2-x": 2}  # rough relative runtime, for load balancing
 
 
 def run(det, image_ids, load, preprocess=None, warmup=3, desc=""):

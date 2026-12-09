@@ -11,8 +11,8 @@ data:
 
 eval:
   iou_thr: 0.5
-  low_conf: 0.05                             # keep low-confidence boxes, sweep thresholds afterwards
-  thresholds: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60]
+  low_conf: 0.01                             # keep low-confidence boxes, sweep thresholds afterwards
+  thresholds: [0.01, 0.02, 0.03, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60]
   max_fp_per_img: 1.0                        # operating point: best recall with at most this many false positives per image
   # LOCO boxes cover only the wooden pallet base. "stack" matching also accepts a box around the whole load on top:
   # x-overlap (1D IoU) >= 0.5, bottom edges within half a base height, and the box reaches the base top.
@@ -27,5 +27,6 @@ models:
   - grounding-dino-tiny
   - owlv2-base
   - yolo-world-v2-s
+  - yolo-world-v2-x
 
 output_dir: results
