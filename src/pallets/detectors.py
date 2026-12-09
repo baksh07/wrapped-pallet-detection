@@ -76,7 +76,16 @@ class YoloWorld(Detector):
         return r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy()
 
 
-REGISTRY = {cls.name: cls for cls in (GroundingDino, OwlV2, YoloWorld)}
+class Dummy(Detector):
+    """Fixed boxes, no weights. Used by smoke tests to exercise the pipeline without a GPU."""
+    name = "dummy"
+
+    def __call__(self, im):
+        w, h = im.size
+        return np.array([[0, 0, w / 2, h / 2], [w / 4, h / 4, w, h]], float), np.array([0.9, 0.3])
+
+
+REGISTRY = {cls.name: cls for cls in (GroundingDino, OwlV2, YoloWorld, Dummy)}
 
 
 def build_detector(name: str, device: str, low_conf: float) -> Detector:

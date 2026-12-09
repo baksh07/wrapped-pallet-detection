@@ -44,6 +44,10 @@ pytest -q
 
 On Kaggle: `notebooks/kaggle_runner.ipynb` clones this repo and runs the same scripts on a free GPU.
 
+**Multi-GPU:** `benchmark.py` uses every visible GPU. Each model is pinned to one GPU and loaded once, models run in parallel
+processes, and the glare variants are split across GPUs too. Latency numbers in a parallel run share the CPU, so the final
+speed table is measured with `--gpus 1`.
+
 ## Layout
 
 ```
