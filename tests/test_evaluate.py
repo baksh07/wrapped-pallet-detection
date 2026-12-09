@@ -69,3 +69,11 @@ def test_read_wrapped_ids_maps_sheet_numbers(tmp_path):
     gt = make_gt(); gt.insert(0, "idx", range(len(gt)))
     f = tmp_path / "w.txt"; f.write_text("# comment\n1, 2\n2_0  # trailing comment\n")
     assert read_wrapped_ids(f, gt) == {"1_1", "2_0"}
+
+
+def test_nms_removes_overlapping_duplicates():
+    from pallets.evaluate import nms
+    boxes = np.array([[0, 0, 10, 10], [1, 1, 10, 10], [20, 20, 30, 30.]])
+    scores = np.array([0.5, 0.9, 0.4])
+    b, s = nms(boxes, scores, 0.5)
+    assert len(b) == 2 and s[0] == 0.9 and list(b[1]) == [20, 20, 30, 30]

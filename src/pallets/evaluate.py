@@ -29,6 +29,23 @@ def stack_match(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
     return np.where(ok, x_iou, 0.0)
 
 
+def nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float = 0.5):
+    """Class-agnostic non-max suppression. Returns the kept boxes and scores, highest score first."""
+    if len(boxes) == 0:
+        return boxes, scores
+    order = np.argsort(-scores)
+    keep = []
+    while len(order):
+        i = order[0]
+        keep.append(i)
+        if len(order) == 1:
+            break
+        ious = box_iou(boxes[i], boxes[order[1:]])
+        order = order[1:][ious < iou_thr]
+    keep = np.array(keep)
+    return boxes[keep], scores[keep]
+
+
 def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float = 0.5, mode: str = "iou") -> dict:
     """Greedy matching per image, highest score first. gt needs a boolean 'wrapped' column.
 

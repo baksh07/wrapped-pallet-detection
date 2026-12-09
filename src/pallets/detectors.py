@@ -55,7 +55,11 @@ class OwlV2(Detector):
         inputs = self.proc(text=[[self.prompt]], images=im, return_tensors="pt").to(self.device)
         out = self.model(**inputs)
         s = max(im.size)  # OWLv2 pads the image to a square, so boxes are scaled to the padded size
-        r = self.proc.post_process_object_detection(out, threshold=self.low_conf, target_sizes=torch.tensor([[s, s]]))[0]
+        sizes = torch.tensor([[s, s]])
+        if hasattr(self.proc, "post_process_grounded_object_detection"):   # transformers >= 4.47
+            r = self.proc.post_process_grounded_object_detection(out, threshold=self.low_conf, target_sizes=sizes)[0]
+        else:
+            r = self.proc.post_process_object_detection(out, threshold=self.low_conf, target_sizes=sizes)[0]
         return r["boxes"].cpu().numpy(), r["scores"].cpu().numpy()
 
 

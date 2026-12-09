@@ -12,6 +12,7 @@ import argparse
 import multiprocessing as mp
 import sys
 import time
+import traceback
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -24,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pallets.config import load_config
 from pallets.data import ImageCache, index_images, read_wrapped_ids
 from pallets.detectors import build_detector
-from pallets.evaluate import evaluate, operating_point, sweep
+from pallets.evaluate import evaluate, nms, operating_point, sweep
 from pallets.preprocess import PREPROCESS
 from pallets.viz import crop_sheet, recall_curve, with_context
 
@@ -32,8 +33,12 @@ from pallets.viz import crop_sheet, recall_curve, with_context
 MODEL_COST = {"grounding-dino-tiny": 3, "owlv2-base": 3, "yolo-world-v2-s": 1, "yolo-world-v2-x": 2}  # rough relative runtime, for load balancing
 
 
-def run(det, image_ids, load, preprocess=None, warmup=3, desc=""):
-    """Run one detector (prompt already set) over all images; median latency excludes warm-up runs."""
+def run(det, image_ids, load, preprocess=None, warmup=3, desc="", nms_iou=0.5):
+    """Run one detector (prompt already set) over all images; median latency excludes warm-up runs.
+
+    The same class-agnostic NMS is applied to every model (OWLv2 and Grounding DINO return overlapping boxes).
+    NMS time is included in the latency.
+    """
     preds, times = [], []
     cuda = str(det.device).startswith("cuda")
     for n, i in enumerate(tqdm(image_ids, desc=desc, leave=False)):
@@ -41,6 +46,7 @@ def run(det, image_ids, load, preprocess=None, warmup=3, desc=""):
         if cuda: torch.cuda.synchronize(det.device)
         t = time.perf_counter()
         boxes, scores = det(im)
+        boxes, scores = nms(np.asarray(boxes, float), np.asarray(scores, float), nms_iou)
         if cuda: torch.cuda.synchronize(det.device)
         if n >= warmup: times.append((time.perf_counter() - t) * 1000)
         preds += [dict(image_id=i, x1=b[0], y1=b[1], x2=b[2], y2=b[3], score=float(s)) for b, s in zip(boxes, scores)]
@@ -76,13 +82,25 @@ def worker(device, jobs, config_path):
     out, low = cfg["output_dir"], cfg["eval"]["low_conf"]
     (out / "preds").mkdir(exist_ok=True)
     _, load, image_ids = load_inputs(cfg)
-    dets, done = {}, []
+    dets, failed, done = {}, set(), []
     for model, prompt, pre in jobs:
+        tag = f"[{device}] {model} | {prompt} | {pre or 'original'}"
+        if model in failed:
+            continue
         if model not in dets:
-            dets[model] = build_detector(model, device, low)
+            try:
+                dets[model] = build_detector(model, device, low)
+            except Exception:  # a model that cannot load must not stop the other models
+                print(f"[{device}] FAILED to load {model}\n{traceback.format_exc()}", flush=True)
+                failed.add(model)
+                continue
         det = dets[model]
-        det.set_prompt(prompt)
-        preds, ms = run(det, image_ids, load, PREPROCESS.get(pre), desc=f"[{device}] {model} | {prompt} | {pre or 'original'}")
+        try:
+            det.set_prompt(prompt)
+            preds, ms = run(det, image_ids, load, PREPROCESS.get(pre), desc=tag, nms_iou=cfg["eval"].get("nms_iou", 0.5))
+        except Exception:  # one broken job must not throw away the others
+            print(f"{tag} FAILED\n{traceback.format_exc()}", flush=True)
+            continue
         preds.to_csv(job_file(out, model, prompt, pre), index=False)
         done.append((model, prompt, pre, ms))
         print(f"[{device}] done {model} | {prompt} | {pre or 'original'} | {ms:.0f} ms/img", flush=True)
@@ -142,8 +160,13 @@ def main():
     ms_of = {(m, p): ms for m, p, pre, ms in done if pre is None}
 
     all_preds, rows, curves = [], [], {}
+    missing = [(m, p) for m in models for p in cfg["prompts"] if (m, p) not in ms_of]
+    if missing:
+        print(f"WARNING: {len(missing)} jobs failed and are left out of the table: {missing}")
     for mname in models:
         for prompt in cfg["prompts"]:
+            if (mname, prompt) not in ms_of:
+                continue
             preds = pd.read_csv(job_file(out, mname, prompt, None))
             ms = ms_of[(mname, prompt)]
             all_preds.append(preds.assign(model=mname, prompt=prompt))
