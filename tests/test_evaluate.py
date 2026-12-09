@@ -49,3 +49,23 @@ def test_operating_point_respects_fp_budget():
     curve = sweep(PREDS, make_gt(), [0.2, 0.5, 0.85])
     best = operating_point(curve, max_fp_per_img=0.0)
     assert best.fp_per_img == 0.0
+
+
+def test_stack_match_accepts_box_around_whole_load():
+    gt = make_gt().iloc[[0]].assign(x1=0, y1=90, x2=100, y2=100)       # pallet base: 100 wide, 10 high
+    whole_load = pd.DataFrame([dict(image_id=1, x1=2, y1=0, x2=98, y2=101, score=0.9)])
+    assert evaluate(whole_load, gt, 0.5, mode="iou")["recall_all"] == 0.0     # IoU about 0.1, strict match fails
+    assert evaluate(whole_load, gt, 0.5, mode="stack")["recall_all"] == 1.0
+
+
+def test_stack_match_rejects_box_on_shelf_above():
+    gt = make_gt().iloc[[0]].assign(x1=0, y1=90, x2=100, y2=100)
+    shelf_above = pd.DataFrame([dict(image_id=1, x1=0, y1=0, x2=100, y2=40, score=0.9)])
+    assert evaluate(shelf_above, gt, 0.5, mode="stack")["recall_all"] == 0.0
+
+
+def test_read_wrapped_ids_maps_sheet_numbers(tmp_path):
+    from pallets.data import read_wrapped_ids
+    gt = make_gt(); gt.insert(0, "idx", range(len(gt)))
+    f = tmp_path / "w.txt"; f.write_text("# comment\n1, 2\n2_0  # trailing comment\n")
+    assert read_wrapped_ids(f, gt) == {"1_1", "2_0"}

@@ -13,3 +13,4 @@ data/*
 results/tagging/
 results/predictions*.csv
 .pytest_cache/
+configs/local.yaml

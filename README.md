@@ -22,7 +22,12 @@ I picked 200 images with pallets (fixed seed) and tagged every stretch-wrapped p
 
 ## How it works
 
-- **Metric:** recall at IoU 0.5, split into wrapped and not wrapped, plus false positives per image and median latency per image.
+- **Metric:** recall, split into wrapped and not wrapped, plus false positives per image and median latency per image.
+- **Matching:** LOCO boxes cover only the wooden pallet base, while a detector may box the base together with the load on top.
+  The main numbers use "stack" matching (same horizontal extent, bottom edges aligned, box reaches the base); strict IoU 0.5 is reported alongside.
+- **Selection:** pallets at least 100 px on each side (close enough for a robot to act on).
+- **Labels:** 200 images, 754 pallets, of which 83 (in 45 images) carry a stretch-wrapped load. Tagged by hand from crops that show the load above each pallet base.
+  Rule: wrapped only when film around the load is visible (shine across several packs, wrinkles, a film edge). Single packs in their own plastic (for example bottle 6-packs), wooden pallet collars and empty pallets are not wrapped.
 - **Operating point:** for each model and prompt, the confidence threshold with the highest recall at no more than 1 false positive per image.
 - **Glare test:** the best setup is rerun with CLAHE and with lower exposure, to see whether reducing reflections at test time helps the wrapped pallets.
 
@@ -32,7 +37,7 @@ I picked 200 images with pallets (fixed seed) and tagged every stretch-wrapped p
 pip install -r requirements.txt
 # set data.img_root in configs/default.yaml to the LOCO image folder
 python scripts/tag_wrapped.py --config configs/default.yaml   # selection + contact sheets for tagging
-# write the wrapped pallet ids into data/wrapped_ids.txt
+# write the sheet numbers of wrapped pallets into data/wrapped_ids.txt
 python scripts/benchmark.py --config configs/default.yaml --glare
 pytest -q
 ```

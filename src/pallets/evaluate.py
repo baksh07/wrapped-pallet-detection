@@ -14,8 +14,28 @@ def box_iou(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
     return inter / (area(box) + area(boxes) - inter + 1e-9)
 
 
-def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float = 0.5) -> dict:
-    """Greedy matching per image, highest score first. gt needs a boolean 'wrapped' column."""
+def stack_match(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
+    """Score in [0, 1] that is >= 0.5 when `box` covers the same pallet stack as each base box in `boxes`.
+
+    LOCO boxes cover only the wooden base; a detector may box the base plus the load on top.
+    Accept when horizontal 1D IoU >= 0.5, bottom edges are within half a base height, and the box reaches the base top.
+    Returns the horizontal IoU where the vertical rules hold, else 0.
+    """
+    ix = np.clip(np.minimum(box[2], boxes[:, 2]) - np.maximum(box[0], boxes[:, 0]), 0, None)
+    ux = np.maximum(box[2], boxes[:, 2]) - np.minimum(box[0], boxes[:, 0])
+    x_iou = ix / (ux + 1e-9)
+    h = boxes[:, 3] - boxes[:, 1]
+    ok = (np.abs(box[3] - boxes[:, 3]) <= 0.5 * h) & (box[1] <= boxes[:, 1] + 0.5 * h)
+    return np.where(ok, x_iou, 0.0)
+
+
+def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float = 0.5, mode: str = "iou") -> dict:
+    """Greedy matching per image, highest score first. gt needs a boolean 'wrapped' column.
+
+    mode="iou": standard IoU >= iou_thr against the base box. mode="stack": see stack_match (threshold 0.5).
+    """
+    score_fn = box_iou if mode == "iou" else stack_match
+    min_score = iou_thr if mode == "iou" else 0.5
     hits, fps = set(), []
     p_by_img = {i: p for i, p in preds[preds.score >= thr].groupby("image_id")}
     for i, g in gt.groupby("image_id"):
@@ -24,10 +44,10 @@ def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float =
         p = p_by_img.get(i)
         if p is not None:
             for b in p.sort_values("score", ascending=False)[["x1", "y1", "x2", "y2"]].to_numpy(float):
-                ious = box_iou(b, G)
+                ious = score_fn(b, G)
                 ious[used] = -1
                 j = int(ious.argmax())
-                if ious[j] >= iou_thr:
+                if ious[j] >= min_score:
                     used[j] = True
                 else:
                     fps.append((i, *b))
@@ -45,10 +65,10 @@ def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float =
     )
 
 
-def sweep(preds: pd.DataFrame, gt: pd.DataFrame, thresholds, iou_thr: float = 0.5) -> pd.DataFrame:
+def sweep(preds: pd.DataFrame, gt: pd.DataFrame, thresholds, iou_thr: float = 0.5, mode: str = "iou") -> pd.DataFrame:
     rows = []
     for t in thresholds:
-        r = evaluate(preds, gt, t, iou_thr)
+        r = evaluate(preds, gt, t, iou_thr, mode)
         rows.append(dict(thr=t, **{k: v for k, v in r.items() if k not in ("missed", "fps")}))
     return pd.DataFrame(rows)
 

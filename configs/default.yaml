@@ -5,14 +5,17 @@ data:
   ann_url: https://raw.githubusercontent.com/tum-fml/loco/main/rgb/loco-all-v1.json
   n_images: 200
   seed: 42
-  min_box_side: 20                           # pallets smaller than this (px) are not used as ground truth
-  wrapped_ids: data/wrapped_ids.txt          # one gt_id per line, written by hand after tagging
+  min_box_side: 100                          # pallets smaller than this (px) are not used: far away or deep in a rack
+  context_above: 1.5                         # tagging crops extend this many box heights above the pallet, so the load is visible
+  wrapped_ids: data/wrapped_ids.txt          # numbers from the tagging sheets (or gt_ids), written by hand
 
 eval:
   iou_thr: 0.5
   low_conf: 0.05                             # keep low-confidence boxes, sweep thresholds afterwards
   thresholds: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60]
   max_fp_per_img: 1.0                        # operating point: best recall with at most this many false positives per image
+  # LOCO boxes cover only the wooden pallet base. "stack" matching also accepts a box around the whole load on top:
+  # x-overlap (1D IoU) >= 0.5, bottom edges within half a base height, and the box reaches the base top.
 
 prompts:
   - pallet

@@ -2,7 +2,8 @@
 
     python scripts/tag_wrapped.py --config configs/default.yaml
 
-Then open results/tagging/page_*.png and write the ids of every stretch-wrapped pallet into data/wrapped_ids.txt.
+Then open results/tagging/page_*.png and write the numbers (#12 -> 12) of every pallet carrying a stretch-wrapped
+load into data/wrapped_ids.txt, separated by spaces or new lines. The red box marks the pallet base that is scored.
 """
 import argparse
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pallets.config import load_config
 from pallets.data import ImageCache, index_images, load_coco, select_images
-from pallets.viz import crop_sheet
+from pallets.viz import crop_sheet, with_context
 
 
 def main():
@@ -34,10 +35,11 @@ def main():
     sheets = out / "tagging"
     sheets.mkdir(exist_ok=True)
     load = ImageCache(paths)
-    items = [(r.gt_id, r.image_id, r.x1, r.y1, r.x2, r.y2) for r in gt.itertuples()]
+    ctx = d.get("context_above", 1.5)
+    items = [(f"#{r.idx}", r.image_id, *with_context(r, ctx), (r.x1, r.y1, r.x2, r.y2)) for r in gt.itertuples()]
     for k in range(0, len(items), args.per_page):
         page = k // args.per_page
-        crop_sheet(items[k:k + args.per_page], load, sheets / f"page_{page:02d}.png", title=f"page {page}: write wrapped ids into data/wrapped_ids.txt")
+        crop_sheet(items[k:k + args.per_page], load, sheets / f"page_{page:02d}.png", title=f"page {page}: numbers of wrapped pallets -> data/wrapped_ids.txt (red box = scored pallet base)")
     print(f"contact sheets -> {sheets}")
 
 

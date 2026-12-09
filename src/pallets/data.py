@@ -59,14 +59,23 @@ def select_images(coco: dict, files: dict[str, Path], n: int, seed: int, min_box
         [dict(image_id=i, gt_id=f"{i}_{k}", x1=b[0], y1=b[1], x2=b[2], y2=b[3])
          for i in chosen for k, b in enumerate(boxes[i])]
     )
+    gt.insert(0, "idx", range(len(gt)))  # short number shown on the tagging sheets
     return paths, gt
 
 
-def read_wrapped_ids(path: str | Path) -> set[str]:
+def read_wrapped_ids(path: str | Path, gt: pd.DataFrame | None = None) -> set[str]:
+    """Tokens separated by spaces, commas or new lines. Numbers are sheet numbers (gt.idx), anything else a gt_id."""
     p = resolve(path)
     if not p.exists():
         return set()
-    return {ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")}
+    tokens = []
+    for ln in p.read_text(encoding="utf-8").splitlines():
+        ln = ln.split("#", 1)[0]
+        tokens += [t for t in ln.replace(",", " ").split() if t]
+    if gt is None:
+        return set(tokens)
+    by_idx = dict(zip(gt.idx.astype(str), gt.gt_id))
+    return {by_idx.get(t, t) for t in tokens}
 
 
 class ImageCache:

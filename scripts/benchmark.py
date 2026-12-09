@@ -2,6 +2,7 @@
 
     python scripts/benchmark.py --config configs/default.yaml [--models owlv2-base] [--glare]
 
+Recall uses "stack" matching (LOCO boxes cover only the pallet base, see configs/default.yaml); *_iou columns use strict IoU.
 Writes results/results_table.csv (+ .md), results/curves.csv, results/recall_vs_threshold.png,
 results/failures_missed_wrapped.png, results/failures_false_positives.png and, with --glare, results/glare_experiment.csv.
 """
@@ -21,7 +22,7 @@ from pallets.data import ImageCache, index_images, read_wrapped_ids
 from pallets.detectors import build_detector
 from pallets.evaluate import evaluate, operating_point, sweep
 from pallets.preprocess import PREPROCESS
-from pallets.viz import crop_sheet, recall_curve
+from pallets.viz import crop_sheet, recall_curve, with_context
 
 
 def run(det, image_ids, load, preprocess=None, warmup=3):
@@ -52,7 +53,7 @@ def main():
     print("device:", device, torch.cuda.get_device_name(0) if device == "cuda" else "")
 
     gt = pd.read_csv(out / "ground_truth.csv")
-    wrapped = read_wrapped_ids(d["wrapped_ids"])
+    wrapped = read_wrapped_ids(d["wrapped_ids"], gt)
     unknown = wrapped - set(gt.gt_id)
     if unknown:
         print(f"WARNING: {len(unknown)} ids in wrapped_ids.txt are not in ground_truth.csv, e.g. {sorted(unknown)[:5]}")
@@ -73,11 +74,14 @@ def main():
             det.set_prompt(prompt)
             preds, ms = run(det, image_ids, load)
             all_preds.append(preds.assign(model=mname, prompt=prompt))
-            curve = sweep(preds, gt, e["thresholds"], e["iou_thr"])
+            curve = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="stack")
+            curve_iou = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="iou")
             curves[(mname, prompt)] = (curve, preds, det)
             best = operating_point(curve, e["max_fp_per_img"])
+            strict = curve_iou.set_index("thr").loc[best.thr]
             rows.append(dict(model=mname, prompt=prompt, thr=best.thr, recall_wrapped=best.recall_wrapped,
                              recall_unwrapped=best.recall_unwrapped, recall_all=best.recall_all,
+                             recall_wrapped_iou=strict.recall_wrapped, recall_all_iou=strict.recall_all,
                              fp_per_img=best.fp_per_img, ms_per_img=ms))
             print(f"{mname:22s} | {prompt:32s} | recall wrapped {best.recall_wrapped:.2f} | all {best.recall_all:.2f} | FP/img {best.fp_per_img:.2f} | {ms:.0f} ms")
 
@@ -94,10 +98,10 @@ def main():
     bm, bp, bthr = table.iloc[0][["model", "prompt", "thr"]]
     curve, preds, det = curves[(bm, bp)]
     recall_curve(curve, out / "recall_vs_threshold.png", f'{bm} | "{bp}"')
-    ev = evaluate(preds, gt, bthr, e["iou_thr"])
+    ev = evaluate(preds, gt, bthr, e["iou_thr"], mode="stack")
     g = gt.set_index("gt_id")
     missed_w = [m for m in ev["missed"] if g.loc[m, "wrapped"]]
-    crop_sheet([(m, g.loc[m, "image_id"], *g.loc[m, ["x1", "y1", "x2", "y2"]]) for m in missed_w[:48]], load,
+    crop_sheet([(f"#{g.loc[m, 'idx']}", g.loc[m, "image_id"], *with_context(g.loc[m], d.get("context_above", 1.5)), tuple(g.loc[m, ["x1", "y1", "x2", "y2"]])) for m in missed_w[:48]], load,
                out / "failures_missed_wrapped.png", title=f"missed wrapped pallets ({len(missed_w)})")
     crop_sheet([(f"FP {i}", i, *b) for i, *b in ev["fps"][:48]], load,
                out / "failures_false_positives.png", title=f"false positives ({len(ev['fps'])})")
@@ -108,7 +112,7 @@ def main():
         res = [dict(variant="original", **{k: v for k, v in ev.items() if k not in ("missed", "fps")})]
         for name, fn in PREPROCESS.items():
             p, _ = run(det, image_ids, load, preprocess=fn)
-            r = evaluate(p, gt, bthr, e["iou_thr"])
+            r = evaluate(p, gt, bthr, e["iou_thr"], mode="stack")
             res.append(dict(variant=name, **{k: v for k, v in r.items() if k not in ("missed", "fps")}))
         glare = pd.DataFrame(res)
         glare.to_csv(out / "glare_experiment.csv", index=False)
