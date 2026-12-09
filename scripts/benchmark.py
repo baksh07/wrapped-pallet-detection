@@ -62,6 +62,8 @@ def load_inputs(cfg, verbose=False):
     if verbose and unknown:
         print(f"WARNING: {len(unknown)} ids in wrapped_ids.txt are not in ground_truth.csv, e.g. {sorted(unknown)[:5]}")
     gt["wrapped"] = gt.gt_id.isin(wrapped)
+    ign_path = out / "ignore_regions.csv"   # small pallets (scripts/tag_wrapped.py), ignored rather than scored
+    gt.attrs["ignore"] = pd.read_csv(ign_path) if ign_path.exists() else None
     if verbose:
         print(f"{gt.image_id.nunique()} images | {len(gt)} pallets | {int(gt.wrapped.sum())} wrapped")
         if gt.wrapped.sum() == 0:
@@ -74,6 +76,13 @@ def load_inputs(cfg, verbose=False):
 def job_file(out, model, prompt, pre):
     slug = f"{model}__{prompt}__{pre or 'original'}".replace(" ", "_").replace("/", "_")
     return out / "preds" / f"{slug}.csv"
+
+
+def job_path(out, model, prompt, pre):
+    """Saved predictions of one job: the .csv, or the gzipped copy pushed from Kaggle. None if missing."""
+    p = job_file(out, model, prompt, pre)
+    gz = p.with_name(p.name + ".gz")
+    return p if p.exists() else gz if gz.exists() else None
 
 
 def worker(device, jobs, config_path):
@@ -158,6 +167,15 @@ def main():
     done = run_parallel(split_jobs(jobs, len(devices)), devices, args.config)
     print(f"all jobs finished in {time.perf_counter() - t0:.0f} s on {len(devices)} device(s)")
     ms_of = {(m, p): ms for m, p, pre, ms in done if pre is None}
+    pd.DataFrame([dict(model=m, prompt=p, pre=pre or "original", ms_per_img=ms) for m, p, pre, ms in done]).to_csv(
+        out / "preds" / "timings.csv", index=False)
+    report(cfg, gt, load, models, ms_of, run_glare=(lambda gjobs: run_parallel(split_jobs(gjobs, len(devices)), devices, args.config)) if args.glare else None)
+
+
+def report(cfg, gt, load, models, ms_of, run_glare=None, glare_from_files=False):
+    """Tables, curves and failure sheets from the saved predictions. Also used by scripts/reevaluate.py (no GPU)."""
+    d, e, out = cfg["data"], cfg["eval"], cfg["output_dir"]
+    ignore = gt.attrs.get("ignore")
 
     all_preds, rows, curves = [], [], {}
     missing = [(m, p) for m in models for p in cfg["prompts"] if (m, p) not in ms_of]
@@ -167,11 +185,11 @@ def main():
         for prompt in cfg["prompts"]:
             if (mname, prompt) not in ms_of:
                 continue
-            preds = pd.read_csv(job_file(out, mname, prompt, None))
+            preds = pd.read_csv(job_path(out, mname, prompt, None))
             ms = ms_of[(mname, prompt)]
             all_preds.append(preds.assign(model=mname, prompt=prompt))
-            curve = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="stack")
-            curve_iou = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="iou")
+            curve = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="stack", ignore=ignore)
+            curve_iou = sweep(preds, gt, e["thresholds"], e["iou_thr"], mode="iou", ignore=ignore)
             curves[(mname, prompt)] = (curve, preds)
             best = operating_point(curve, e["max_fp_per_img"])
             strict = curve_iou.set_index("thr").loc[best.thr]
@@ -194,7 +212,7 @@ def main():
     bm, bp, bthr = table.iloc[0][["model", "prompt", "thr"]]
     curve, preds = curves[(bm, bp)]
     recall_curve(curve, out / "recall_vs_threshold.png", f'{bm} | "{bp}"')
-    ev = evaluate(preds, gt, bthr, e["iou_thr"], mode="stack")
+    ev = evaluate(preds, gt, bthr, e["iou_thr"], mode="stack", ignore=ignore)
     g = gt.set_index("gt_id")
     missed_w = [m for m in ev["missed"] if g.loc[m, "wrapped"]]
     crop_sheet([(f"#{g.loc[m, 'idx']}", g.loc[m, "image_id"], *with_context(g.loc[m], d.get("context_above", 1.5)), tuple(g.loc[m, ["x1", "y1", "x2", "y2"]])) for m in missed_w[:48]], load,
@@ -203,12 +221,22 @@ def main():
                out / "failures_false_positives.png", title=f"false positives ({len(ev['fps'])})")
     print(f"best: {bm} | '{bp}' @ {bthr} -> missed wrapped {len(missed_w)}, false positives {len(ev['fps'])}")
 
-    if args.glare:
+    if run_glare or glare_from_files:
+        if glare_from_files:  # the glare runs belong to the best setup of the run that produced them
+            done_g = [(m, p) for m in models for p in cfg["prompts"] if any(job_path(out, m, p, x) for x in PREPROCESS)]
+            if done_g:
+                bm, bp = done_g[0]
+                bthr = table.set_index(["model", "prompt"]).loc[(bm, bp), "thr"]
+                preds = curves[(bm, bp)][1]
+                ev = evaluate(preds, gt, bthr, e["iou_thr"], mode="stack", ignore=ignore)
         gjobs = [(bm, bp, name) for name in PREPROCESS]
-        run_parallel(split_jobs(gjobs, len(devices)), devices, args.config)
+        if run_glare:
+            run_glare(gjobs)
+        gjobs = [j for j in gjobs if job_path(out, *j)]
+        print(f"glare test on {bm} | '{bp}' @ {bthr}")
         res = [dict(variant="original", **{k: v for k, v in ev.items() if k not in ("missed", "fps")})]
         for _, _, name in gjobs:
-            r = evaluate(pd.read_csv(job_file(out, bm, bp, name)), gt, bthr, e["iou_thr"], mode="stack")
+            r = evaluate(pd.read_csv(job_path(out, bm, bp, name)), gt, bthr, e["iou_thr"], mode="stack", ignore=ignore)
             res.append(dict(variant=name, **{k: v for k, v in r.items() if k not in ("missed", "fps")}))
         glare = pd.DataFrame(res)
         glare.to_csv(out / "glare_experiment.csv", index=False)

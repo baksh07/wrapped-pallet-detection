@@ -1,0 +1,18 @@
+| model               | prompt                         |   thr |   recall_wrapped |   recall_unwrapped |   recall_all |   recall_wrapped_iou |   recall_all_iou |   fp_per_img |   ms_per_img |
+|:--------------------|:-------------------------------|------:|-----------------:|-------------------:|-------------:|---------------------:|-----------------:|-------------:|-------------:|
+| owlv2-base          | pallet wrapped in plastic film |  0.35 |            0.12  |              0.103 |        0.105 |                0.06  |            0.068 |        0.81  |      658.993 |
+| grounding-dino-tiny | pallet wrapped in plastic film |  0.35 |            0.084 |              0.072 |        0.073 |                0     |            0.012 |        0.695 |      561.598 |
+| grounding-dino-tiny | stretch-wrapped pallet load    |  0.35 |            0.072 |              0.073 |        0.073 |                0     |            0.009 |        0.705 |      562.597 |
+| grounding-dino-tiny | pallet                         |  0.4  |            0.06  |              0.06  |        0.06  |                0     |            0.017 |        0.675 |      550.43  |
+| owlv2-base          | pallet                         |  0.35 |            0.048 |              0.159 |        0.147 |                0.048 |            0.113 |        0.495 |      628.237 |
+| owlv2-base          | wooden pallet                  |  0.3  |            0.048 |              0.149 |        0.138 |                0.048 |            0.106 |        0.435 |      676.222 |
+| grounding-dino-tiny | wooden pallet                  |  0.3  |            0.048 |              0.115 |        0.107 |                0.012 |            0.061 |        0.94  |      635.668 |
+| owlv2-base          | stretch-wrapped pallet load    |  0.35 |            0.048 |              0.115 |        0.107 |                0.012 |            0.058 |        0.635 |      690.959 |
+| yolo-world-v2-x     | stretch-wrapped pallet load    |  0.01 |            0.036 |              0.037 |        0.037 |                0     |            0.004 |        0.395 |       94.955 |
+| yolo-world-v2-s     | pallet wrapped in plastic film |  0.01 |            0.024 |              0.001 |        0.004 |                0     |            0     |        0.01  |       16.042 |
+| yolo-world-v2-x     | pallet wrapped in plastic film |  0.01 |            0.012 |              0.007 |        0.008 |                0     |            0     |        0.18  |       85.096 |
+| yolo-world-v2-x     | wooden pallet                  |  0.01 |            0     |              0.024 |        0.021 |                0     |            0.005 |        0.29  |       91.748 |
+| yolo-world-v2-s     | wooden pallet                  |  0.01 |            0     |              0.009 |        0.008 |                0     |            0.007 |        0.03  |       16.248 |
+| yolo-world-v2-s     | pallet                         |  0.01 |            0     |              0.003 |        0.003 |                0     |            0.001 |        0.09  |       16.297 |
+| yolo-world-v2-s     | stretch-wrapped pallet load    |  0.01 |            0     |              0.003 |        0.003 |                0     |            0.001 |        0.015 |       16.171 |
+| yolo-world-v2-x     | pallet                         |  0.01 |            0     |              0     |        0     |                0     |            0     |        0.035 |       83.823 |

@@ -46,14 +46,18 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float = 0.5):
     return boxes[keep], scores[keep]
 
 
-def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float = 0.5, mode: str = "iou") -> dict:
+def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float = 0.5, mode: str = "iou",
+             ignore: pd.DataFrame | None = None) -> dict:
     """Greedy matching per image, highest score first. gt needs a boolean 'wrapped' column.
 
     mode="iou": standard IoU >= iou_thr against the base box. mode="stack": see stack_match (threshold 0.5).
+    ignore: boxes (image_id, x1..y2) of real pallets that are not scored (smaller than min_box_side).
+    An unmatched detection on one of them is neither a hit nor a false positive, as with COCO "crowd" regions.
     """
     score_fn = box_iou if mode == "iou" else stack_match
     min_score = iou_thr if mode == "iou" else 0.5
-    hits, fps = set(), []
+    ign = {} if ignore is None else {i: g[["x1", "y1", "x2", "y2"]].to_numpy(float) for i, g in ignore.groupby("image_id")}
+    hits, fps, n_ignored = set(), [], 0
     p_by_img = {i: p for i, p in preds[preds.score >= thr].groupby("image_id")}
     for i, g in gt.groupby("image_id"):
         G = g[["x1", "y1", "x2", "y2"]].to_numpy(float)
@@ -66,6 +70,8 @@ def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float =
                 j = int(ious.argmax())
                 if ious[j] >= min_score:
                     used[j] = True
+                elif i in ign and (score_fn(b, ign[i]) >= min_score).any():
+                    n_ignored += 1
                 else:
                     fps.append((i, *b))
         hits.update(g.gt_id.to_numpy()[used])
@@ -77,15 +83,17 @@ def evaluate(preds: pd.DataFrame, gt: pd.DataFrame, thr: float, iou_thr: float =
         recall_wrapped=rate(wrapped),
         recall_unwrapped=rate(~wrapped),
         fp_per_img=len(fps) / gt.image_id.nunique(),
+        ignored=n_ignored,
         missed=gt.loc[~hit, "gt_id"].tolist(),
         fps=fps,
     )
 
 
-def sweep(preds: pd.DataFrame, gt: pd.DataFrame, thresholds, iou_thr: float = 0.5, mode: str = "iou") -> pd.DataFrame:
+def sweep(preds: pd.DataFrame, gt: pd.DataFrame, thresholds, iou_thr: float = 0.5, mode: str = "iou",
+          ignore: pd.DataFrame | None = None) -> pd.DataFrame:
     rows = []
     for t in thresholds:
-        r = evaluate(preds, gt, t, iou_thr, mode)
+        r = evaluate(preds, gt, t, iou_thr, mode, ignore)
         rows.append(dict(thr=t, **{k: v for k, v in r.items() if k not in ("missed", "fps")}))
     return pd.DataFrame(rows)
 

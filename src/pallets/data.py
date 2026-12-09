@@ -63,6 +63,15 @@ def select_images(coco: dict, files: dict[str, Path], n: int, seed: int, min_box
     return paths, gt
 
 
+def ignore_regions(coco: dict, image_ids, min_box_side: float) -> pd.DataFrame:
+    """Pallets in the selected images that are too small to be scored. Detections on them are ignored, not counted as errors."""
+    cat_ids, sel = set(pallet_category_ids(coco)), set(image_ids)
+    rows = [dict(image_id=a["image_id"], x1=a["bbox"][0], y1=a["bbox"][1], x2=a["bbox"][0] + a["bbox"][2], y2=a["bbox"][1] + a["bbox"][3])
+            for a in coco["annotations"]
+            if a["category_id"] in cat_ids and a["image_id"] in sel and min(a["bbox"][2:]) < min_box_side]
+    return pd.DataFrame(rows, columns=["image_id", "x1", "y1", "x2", "y2"])
+
+
 def read_wrapped_ids(path: str | Path, gt: pd.DataFrame | None = None) -> set[str]:
     """Tokens separated by spaces, commas or new lines. Numbers are sheet numbers (gt.idx), anything else a gt_id."""
     p = resolve(path)

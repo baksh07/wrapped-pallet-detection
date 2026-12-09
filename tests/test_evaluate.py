@@ -77,3 +77,15 @@ def test_nms_removes_overlapping_duplicates():
     scores = np.array([0.5, 0.9, 0.4])
     b, s = nms(boxes, scores, 0.5)
     assert len(b) == 2 and s[0] == 0.9 and list(b[1]) == [20, 20, 30, 30]
+
+
+def test_detection_on_ignored_pallet_is_not_a_false_positive():
+    from pallets.evaluate import evaluate
+    gt = pd.DataFrame([dict(image_id=1, gt_id="1_0", x1=0, y1=0, x2=100, y2=100, wrapped=False)])
+    preds = pd.DataFrame([dict(image_id=1, x1=0, y1=0, x2=100, y2=100, score=0.9),
+                          dict(image_id=1, x1=300, y1=300, x2=340, y2=340, score=0.8),
+                          dict(image_id=1, x1=600, y1=600, x2=700, y2=700, score=0.7)])
+    ignore = pd.DataFrame([dict(image_id=1, x1=300, y1=300, x2=340, y2=340)])
+    r = evaluate(preds, gt, 0.5, ignore=ignore)
+    assert r["recall_all"] == 1.0 and r["ignored"] == 1 and len(r["fps"]) == 1
+    assert len(evaluate(preds, gt, 0.5)["fps"]) == 2
