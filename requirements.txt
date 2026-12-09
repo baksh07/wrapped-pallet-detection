@@ -10,3 +10,4 @@ tqdm
 pillow
 pytest
 tabulate
+clip @ git+https://github.com/ultralytics/CLIP.git
