@@ -1,0 +1,2 @@
+# One gt_id per line for every stretch-wrapped pallet (see results/tagging/page_*.png).
+# Lines starting with # are ignored.

@@ -1,0 +1,54 @@
+# Wrapped Pallet Detection
+
+**Question:** can open-vocabulary detectors find pallets in warehouse images when the load is wrapped in stretch film?
+Film reflects light and hides the pallet's edges, which makes classical detection hard.
+
+**Plan**
+
+| Stage | What | Status |
+|---|---|---|
+| 1. Zero-shot benchmark | Grounding DINO, OWLv2 and YOLO-World with several text prompts, no training. Recall reported separately for wrapped and unwrapped pallets. | in progress |
+| 2. Fast detector | Use the best zero-shot model as a teacher to label images, train a small YOLO as the student. | planned |
+| 3. Optimization | Export to ONNX / TensorRT FP16, target under 50 ms per image. | planned |
+
+## Results
+
+Results will be added here after the first run. Every number in this section comes from `results/`.
+
+## Data
+
+[LOCO, Logistics Objects in Context](https://github.com/tum-fml/loco) (TU Munich, CC0): real warehouse images with COCO boxes for pallets, forklifts and more.
+I picked 200 images with pallets (fixed seed) and tagged every stretch-wrapped pallet by hand (`data/wrapped_ids.txt`). See `data/README.md`.
+
+## How it works
+
+- **Metric:** recall at IoU 0.5, split into wrapped and not wrapped, plus false positives per image and median latency per image.
+- **Operating point:** for each model and prompt, the confidence threshold with the highest recall at no more than 1 false positive per image.
+- **Glare test:** the best setup is rerun with CLAHE and with lower exposure, to see whether reducing reflections at test time helps the wrapped pallets.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+# set data.img_root in configs/default.yaml to the LOCO image folder
+python scripts/tag_wrapped.py --config configs/default.yaml   # selection + contact sheets for tagging
+# write the wrapped pallet ids into data/wrapped_ids.txt
+python scripts/benchmark.py --config configs/default.yaml --glare
+pytest -q
+```
+
+On Kaggle: `notebooks/kaggle_runner.ipynb` clones this repo and runs the same scripts on a free GPU.
+
+## Layout
+
+```
+configs/default.yaml     all settings (paths, prompts, models, thresholds)
+src/pallets/             data loading, detectors, evaluation, preprocessing, plots
+scripts/                 tag_wrapped.py, benchmark.py (train.py and export.py in stage 2 and 3)
+tests/                   unit tests for IoU matching and recall
+results/                 tables and plots used in this README
+```
+
+## Credits
+
+Mayershofer, C., Holm, D.-M., Molter, B., Fottner, J. "LOCO: Logistics Objects in Context." IEEE ICMLA 2020.

@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.ipynb_checkpoints/
+# data and weights stay out of git
+data/*
+!data/wrapped_ids.txt
+!data/README.md
+*.pt
+*.onnx
+*.engine
+results/tagging/
+results/predictions*.csv
+.pytest_cache/
