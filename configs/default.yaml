@@ -1,6 +1,6 @@
 # All paths are relative to the repo root unless absolute.
 data:
-  img_root: /kaggle/input/loco-images        # folder with the LOCO images (sub-folders are fine)
+  img_root: /kaggle/input/loco-images        # folder with the LOCO images (sub-folders are fine); env PALLETS_IMG_ROOT overrides
   ann_path: data/loco-all-v1.json            # downloaded automatically if missing
   ann_url: https://raw.githubusercontent.com/tum-fml/loco/main/rgb/loco-all-v1.json
   n_images: 200

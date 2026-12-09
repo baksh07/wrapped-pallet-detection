@@ -35,7 +35,7 @@ I picked 200 images with pallets (fixed seed) and tagged every stretch-wrapped p
 
 ```bash
 pip install -r requirements.txt
-# set data.img_root in configs/default.yaml to the LOCO image folder
+export PALLETS_IMG_ROOT=/path/to/loco/images   # or set data.img_root in configs/default.yaml
 python scripts/tag_wrapped.py --config configs/default.yaml   # selection + contact sheets for tagging
 # write the sheet numbers of wrapped pallets into data/wrapped_ids.txt
 python scripts/benchmark.py --config configs/default.yaml --glare
